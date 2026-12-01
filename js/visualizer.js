@@ -358,7 +358,7 @@ class Visualizer {
         }
     }
     
-    computeQuatArm( skeleton, bodyLandmarks, isLeft = false, deltaTime = 0 ){
+    computeQuatArm( skeleton, bodyLandmarks, handLandmarks, isLeft = false, deltaTime = 0 ){
         if ( !bodyLandmarks ){ return; }
         //bodyLandmarks is an array of {x,y,z,visiblity} (mediapipe)
     
@@ -372,6 +372,47 @@ class Visualizer {
         let qq = new THREE.Quaternion();
         let twist = new THREE.Quaternion();
     
+        // // Fem servir la distància en pantalla (X, Y) entre espatlles
+        // const p11 = bodyLandmarks[11].position ?? bodyLandmarks[11];
+        // const p12 = bodyLandmarks[12].position ?? bodyLandmarks[12];
+        // const shoulderDist2D = Math.sqrt((p11.x - p12.x)**2 + (p11.y - p12.y)**2);
+        // let handScaleFactor = 0;
+        // if (handLandmarks && handLandmarks.length > 0) {
+        //     // Creem una caixa 2D per encabir tots els punts de la mà
+        //     const handBox = new THREE.Box2();
+        //     for (let i = 0; i < handLandmarks.length; i++) {
+        //         const p = handLandmarks[i].position ?? handLandmarks[i];
+        //         handBox.expandByPoint(new THREE.Vector2(p.x, p.y));
+        //     }
+
+        //     // Obtenim les dimensions de la caixa
+        //     const size = new THREE.Vector2();
+        //     handBox.getSize(size);
+            
+        //     // Fem servir la diagonal o el costat més llarg
+        //     // Això és molt més estable: si la mà gira, l'alçada pot baixar però l'amplada pujarà
+        //     const handSize2D = Math.max(size.x, size.y); 
+
+        //     // Ràtio respecte a les espatlles (2D)
+        //     const ratio = handSize2D / shoulderDist2D;
+
+        //     // Calibratge: 
+        //     // Si ratio < 0.15 -> Mà lluny (pla del cos)
+        //     // Si ratio > 0.30 -> Mà a prop (avançada)
+        //     const neutralRatio = 0.18;
+        //     handScaleFactor = (ratio - neutralRatio) //* 2.5; 
+        // }
+        // // Si la mà està molt a prop del cap en 2D, ignorem l'escala i forcem Z a ser 0 (contacte)
+        // const pEar = bodyLandmarks[isLeft ? 7 : 8].position ?? bodyLandmarks[isLeft ? 7 : 8];
+        // const pWrist = bodyLandmarks[isLeft ? 15 : 16].position ?? bodyLandmarks[isLeft ? 15 : 16];
+
+        // const distToHead2D = Math.sqrt((pWrist.x - pEar.x)**2 + (pWrist.y - pEar.y)**2);
+
+        // if (distToHead2D < 0.1) { // 0.1 és un llindar de "zona de contacte"
+        //     // Estem prop de l'orella, per tant la mà HA de ser al mateix pla Z que el cap
+        //     handScaleFactor = 0; 
+        // }
+
         for( let i = 0; i < (landmarks.length-1); ++i ){
             const boneSrc = skeleton.bones[ boneIdxs[ i ] ];
             const boneTrg = skeleton.bones[ boneIdxs[ i+1 ] ];
@@ -380,11 +421,58 @@ class Visualizer {
             }
             const landmarkSrc = bodyLandmarks[ landmarks[i] ].position ?? bodyLandmarks[ landmarks[i] ] ;
             const landmarkTrg = bodyLandmarks[ landmarks[i+1] ].position ?? bodyLandmarks[ landmarks[i+1] ];
+
+
+            // // raw world mediapipe bone direction to local space
+            // dirPred.subVectors( landmarkTrg, landmarkSrc );
+
+            // // Si estem al segment de l'antebraç (i=1), apliquem la profunditat basada en l'escala
+            // if (handLandmarks) {
+            //     // "Empenyem" la Z original de MediaPipe amb el nostre factor d'escala
+            //     // Si handScaleFactor és positiu, la mà s'apropa a la càmera.
+            //     dirPred.z -= handScaleFactor * 0.5; 
+            // }
+
+            // // 4. Mantenim la integritat de l'os (Pitàgores suau)
+            // // Usar shoulderDist2D per estimar una L_ideal dinàmica
+            // const L_ideal = shoulderDist2D * (i === 0 ? 0.7 : 0.6); 
+            // const dist2D = Math.sqrt(dirPred.x**2 + dirPred.y**2);
+            
+            // if (dist2D < L_ideal) {
+            //     const zTeorica = Math.sqrt(L_ideal**2 - dist2D**2);
+            //     // Si MediaPipe diu que la Z és petita però la mà es veu GRAN, forcem la Z cap a la càmera
+            //     dirPred.z = (dirPred.z >= 0) ? zTeorica : -zTeorica;
+            // }
+            // // // Correct depth
+            // // // Get real bone length (from character) as a reference
+            // // let currentDist3D = dirPred.length();
+        
+            // // // Mantenim un registre de la distància màxima vista per a aquest segment (escala MP)
+            // // if (!this.maxL) this.maxL = {};
+            // // const boneKey = `${isLeft?'L':'R'}_${i}`;
+            // // if (!this.maxL[boneKey] || currentDist3D > this.maxL[boneKey]) {
+            // //     this.maxL[boneKey] = currentDist3D;
+            // // }
+
+            // // const L_MP = this.maxL[boneKey]; // La longitud "real" en l'escala de MediaPipe
+            // // const dist2D = Math.sqrt(dirPred.x ** 2 + dirPred.y ** 2);
+
+            // // if (dist2D < L_MP) {
+            // //     // Reconstruïm la Z perquè el vector tingui la longitud màxima detectada
+            // //     let zTeorica = Math.sqrt(L_MP ** 2 - dist2D ** 2);
+            // //     // Només corregim si la Z de MP és clarament massa petita
+            // //     if (Math.abs(dirPred.z) < zTeorica) {
+            // //         dirPred.z = dirPred.z >= 0 ? zTeorica : -zTeorica;
+            // //     }
+            // // }
+
+            // // // 3. Normalitzem: ara dirPred té la direcció "estirada" correctament
+            // // dirPred.normalize();
+
             boneSrc.updateWorldMatrix( true, false );
     
             boneSrc.matrixWorld.decompose( _ignoreVec3, invWorldQuat, _ignoreVec3 );
             invWorldQuat.invert();
-    
             // world mediapipe bone direction to local space
             dirPred.subVectors( landmarkTrg, landmarkSrc );
             dirPred.applyQuaternion( invWorldQuat ).normalize();
@@ -667,12 +755,12 @@ class Visualizer {
         //this.computeQuatHead( skeleton, landmarksBody, null, deltaTime );
     
         // right arm-hands
-        this.computeQuatArm( skeleton, landmarksBody, false, deltaTime );
+        this.computeQuatArm( skeleton, landmarksBody, landmarksRightHand,  false, deltaTime );
         this.computeQuatHand( skeleton, landmarksRightHand, false, deltaTime ); 
         this.computeQuatPhalange( skeleton, landmarksRightHand, false, null, deltaTime );
         
         // left arm-hands
-        this.computeQuatArm( skeleton, landmarksBody, true, deltaTime );
+        this.computeQuatArm( skeleton, landmarksBody, landmarksLeftHand, true, deltaTime );
         this.computeQuatHand( skeleton, landmarksLeftHand, true, deltaTime ); 
         this.computeQuatPhalange( skeleton, landmarksLeftHand, true, null, deltaTime );
     }
@@ -703,14 +791,14 @@ class Visualizer {
             // this.computeQuatHead( skeleton, landmarksBody, bindQuats, deltaTime );
     
             // right arm-hands
-            this.computeQuatArm( skeleton, landmarksBody, false, deltaTime );
+            this.computeQuatArm( skeleton, landmarksBody, landmarksRightHand, false, deltaTime );
             if(worldLandmarksArray[i].rightHandVisibility > 0.3) {
                 this.computeQuatHand( skeleton, landmarksRightHand, false, deltaTime ); 
                 this.computeQuatPhalange( skeleton, landmarksRightHand, false, bindQuats, deltaTime );
             }
             
             // left arm-hands
-            this.computeQuatArm( skeleton, landmarksBody, true, deltaTime );
+            this.computeQuatArm( skeleton, landmarksBody, landmarksLeftHand, true, deltaTime );
             if(worldLandmarksArray[i].leftHandVisibility > 0.3) {
                 this.computeQuatHand( skeleton, landmarksLeftHand, true, deltaTime ); 
                 this.computeQuatPhalange( skeleton, landmarksLeftHand, true, bindQuats, deltaTime );

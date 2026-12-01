@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { BVHLoader } from 'three/addons/loaders/BVHLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
@@ -273,7 +275,7 @@ class AnimationRecorder {
 */
 
 const EBMLC = {
-    version: "0.1.2",
+    version: "1.3.0",
     extensions: []
 };
 
@@ -319,6 +321,7 @@ function getTwistSwingQuaternions( q, normAxis, outTwist, outSwing ){
     outSwing.premultiply( q );
     outSwing.normalize();
 }
+
 EBMLC.getTwistSwingQuaternions = getTwistSwingQuaternions;
 
 function getTwistQuaternion( q, normAxis, outTwist ){
@@ -330,8 +333,13 @@ function getTwistQuaternion( q, normAxis, outTwist ){
 
 EBMLC.getTwistQuaternion = getTwistQuaternion;
 
+const E_FLAG_SYMMETRY_NONE = 0x00;
+const E_FLAG_SYMMETRY_LR = 0x01;
+const E_FLAG_SYMMETRY_UD = 0x02;
+const E_FLAG_SYMMETRY_IO = 0x04;
+const E_FLAG_SYMMETRY_ALL = E_FLAG_SYMMETRY_LR | E_FLAG_SYMMETRY_UD | E_FLAG_SYMMETRY_IO;
 // symmetry bit0 = left-right, bit1 = up-down, bit2 = in-out symmetry
-function stringToDirection$1( str, outV, symmetry = 0x00, accumulate = false ){
+function stringToDirection$1( str, outV, symmetry = E_FLAG_SYMMETRY_NONE, accumulate = false ){
     outV.set(0,0,0);
     if ( typeof( str ) != "string" ){ return false; }
 
@@ -346,9 +354,9 @@ function stringToDirection$1( str, outV, symmetry = 0x00, accumulate = false ){
     if ( str.includes( "O" ) ){ outV.z += 1 * ( accumulate ? ( str.split("O").length -1 ): 1 ); success = true; } 
     if ( str.includes( "I" ) ){ outV.z -= 1 * ( accumulate ? ( str.split("I").length -1 ): 1 ); success = true; }
  
-    if ( symmetry & 0x01 ){ outV.x *= -1; }
-    if ( symmetry & 0x02 ){ outV.y *= -1; }
-    if ( symmetry & 0x04 ){ outV.z *= -1; }
+    if ( symmetry & E_FLAG_SYMMETRY_LR ){ outV.x *= -1; }
+    if ( symmetry & E_FLAG_SYMMETRY_UD ){ outV.y *= -1; }
+    if ( symmetry & E_FLAG_SYMMETRY_IO ){ outV.z *= -1; }
 
     if ( !success ){ outV.set(0,0,0); }
     else if ( !accumulate ){ outV.normalize(); }
@@ -2940,7 +2948,7 @@ class Lipsync {
     
         // Audio context
         if (!Lipsync.AContext)
-            Lipsync.AContext = new text();
+            Lipsync.AContext = new AudioContext();
         // Restart
         this.stopSample();
     
@@ -3088,14 +3096,9 @@ class Lipsync {
     init() {
     
         // Audio context
-        if ( !Lipsync.AContext ) {
-            if( !window.AudioContext ) {
-                return;
-            }
-            Lipsync.AContext = new AudioContext(); 
-        }
-        
-        const context = this.context = Lipsync.AContext;
+        if (!Lipsync.AContext)
+            Lipsync.AContext = new AudioContext();
+        var context = this.context = Lipsync.AContext;
         // Sound source
         this.sample = context.createBufferSource();
         // Gain Node
@@ -4778,12 +4781,6 @@ class LocationBodyArm {
     _newGestureLocationComposer( bml, symmetry, resultPos, isSecond = false ){
         let location = isSecond ? bml.secondLocationBodyArm : bml.locationBodyArm;
 
-        // Symmetry should be only for sides
-        // for symmetry - the left and right must be swapped
-        // if ( ( symmetry & 0x01 ) && location ){ 
-        //     if ( location[location.length-1] == "L" ){ location = location.slice(0, location.length-1) + "R"; } 
-        //     else if( location[location.length-1] == "R" ){ location = location.slice(0, location.length-1) + "L"; } 
-        // }
         if ( typeof( location ) != "string" ){ return false; }
         location = location.toUpperCase();
 
@@ -4852,7 +4849,7 @@ class LocationBodyArm {
      *                       set to true; contact tip of index; reach destination. Afterwards, changing index finger state (handshape) will make the location change depending on where the tip of the index is  
      * shift does not use contact locations
      */
-    newGestureBML( bml, symmetry = 0x00, lastFrameWorldPosition = null ) {
+    newGestureBML( bml, symmetry = E_FLAG_SYMMETRY_NONE, lastFrameWorldPosition = null ) {
         this.keepUpdatingContact = !!bml.keepUpdatingContact;
         this.contactUpdateDone = false;
 
@@ -6033,7 +6030,7 @@ class ExtfidirPalmor {
      * extfidir: string from sides
      * secondExtfidir: (optional) string from sides. Will compute midpoint between extifidir and secondExtfidir
     */
-    newGestureBMLExtfidir( bml, symmetry = false ){
+    newGestureBMLExtfidir( bml, symmetry = E_FLAG_SYMMETRY_NONE ){
         if( !bml.extfidir ){ return; }
         
         if( !stringToDirection$1( bml.extfidir, this.extfidir.trgDir, symmetry, true ) ){ 
@@ -6059,7 +6056,7 @@ class ExtfidirPalmor {
      * palmor: string from palmorRightTable
      * secondPalmor: (optional)
     */
-    newGestureBMLPalmor( bml, symmetry = 0x00 ){
+    newGestureBMLPalmor( bml, symmetry = E_FLAG_SYMMETRY_NONE ){
         if( !bml.palmor ){ return; }
 
         // TODO (?): solve atan2(0,-0) == up    
@@ -6092,7 +6089,7 @@ class ExtfidirPalmor {
         return true;
     }
 
-    newGestureBML( bml, symmetry = 0x00 ){
+    newGestureBML( bml, symmetry = E_FLAG_SYMMETRY_NONE ){
 
         this.srcQuat.copy( this.curQuat );
         this.palmor.srcAngle = this.curAproxPalmor;
@@ -6101,7 +6098,9 @@ class ExtfidirPalmor {
             if ( this.time > this.relax ){ this.extfidir.trgDir.copy( this.extfidir.defDir ); }
             // this.extfidir.trgDir.copy( this.extfidir.defDir );
         }
-        symmetry = (symmetry & 0xfe) | ( ( symmetry & 0x01 ) ^ ( this.extfidir.trgDir.z < 0 ? 0x01 : 0x00 ) );
+
+        // symmetry lr. If direction is inwards, undo any symmetry
+        symmetry = (symmetry & (~E_FLAG_SYMMETRY_LR)) | ( ( symmetry & E_FLAG_SYMMETRY_LR ) ^ ( this.extfidir.trgDir.z < 0 ? E_FLAG_SYMMETRY_LR : 0x00 ) );
         if ( !this.newGestureBMLPalmor( bml, symmetry ) ){
             if ( this.time > this.relax ){ this.palmor.trgAngle = this.palmor.defAngle; }
             // this.palmor.trgAngle = this.palmor.defAngle;
@@ -6567,25 +6566,135 @@ class FingerPlay {
 }
 EBMLC.FingerPlay = FingerPlay;
 
-class WristMotion {
-    constructor( config, skeleton, isLeftHand = false ){
-        this.skeleton = skeleton;
-        this.config = config;
-        
+
+
+const E_WRISTMOTION_MODE_TWIST = 0x01;
+const E_WRISTMOTION_MODE_NOD = 0x02;
+const E_WRISTMOTION_MODE_SWING = 0x04;
+
+class WristMotionThrowable{
+    constructor(isLeftHand = false){
         this.time = 0;
         this.start = 0;
         this.attackPeak = 0;
         this.relax = 0;
         this.end = 0;
-        this.transition = false;
 
-        this.clock = 0; // using cos operations. if a wristmotion overwrites another in play, need to be in the same phase  
-        this.curUpdateIntensity = [0,0,0]; // [ twist, nod, swing ]
-        this.srcUpdateIntensity = [0,0,0];
-        
-        this.mode = 0; // FLAGS 0=NONE, 1=TWIST, 2=NOD, 4=SWING 
+        this.mode = 0; // FLAGS 0=NONE, 1=TWIST, 2=NOD, 4=SWING
         this.intensity = 1;
-        this.speed = 1;
+        this.speed = 0; // if 0 do not repete
+
+        this.repDisplace = 0.5; // [0,1]
+        this.repPhase = 0;
+        this.curValue = [0,0,0]; // [ twist, nod, swing]
+        this.isLeftHand = isLeftHand;
+    }
+    /**
+    * bml info
+    * start, attackPeak, relax, end
+    * mode = either a: 
+    *          - string from [ "NOD", "NODDING", "SWING", "SWINGING", "TWIST", "TWISTING", "STIR_CW", "STIR_CCW", "ALL" ]
+    *          - or a value from [ 0 = None, 1 = TWIST, 2 = NOD, SWING = 4 ]. 
+    *            Several values can co-occur by using the OR (|) operator. I.E. ( 2 | 4 ) = STIR_CW
+    *            Several values can co-occur by summing the values. I.E. ( 2 + 4 ) = STIR_CW
+    * cycles = (optional) oscillations between end and start. Negative values are valid. Default 3. 
+    * intensity = (optional) [0,1]. Default 0.3
+    */
+    setBML( bml, symmetry ){
+        // check and set timings
+        this.start = bml.start;
+        this.attackPeak = bml.attackPeak;
+        this.relax = bml.relax;
+        this.end = bml.end;
+        this.time = 0; 
+
+        this.speed = (isNaN( bml.cycles ) ? 3 : bml.cycles) / (this.end-this.start + 0.000001);
+        if ( symmetry & E_FLAG_SYMMETRY_ALL ){ this.speed *= -1; }
+        this.intensity = isNaN( bml.intensity ) ? 0.3 : bml.intensity;
+        
+        if ( typeof( bml.mode ) == "string" ){
+            switch( bml.mode.toLowerCase() ){
+                case "twisting": this.mode = E_WRISTMOTION_MODE_TWIST; break; // repetition
+                case "twist": this.mode = E_WRISTMOTION_MODE_TWIST; this.speed = 0; this.intensity *= symmetry & E_FLAG_SYMMETRY_IO ? -1 : 1; break;
+                case "pronation" : this.mode = E_WRISTMOTION_MODE_TWIST; this.intensity *= this.isLeftHand ? 1 : -1; this.speed = 0; break;
+                case "supination" : this.mode = E_WRISTMOTION_MODE_TWIST; this.intensity *= this.isLeftHand ? -1 : 1; this.speed = 0; break;
+                
+                case "nodding": this.mode = E_WRISTMOTION_MODE_NOD; break; // reptition
+                case "nod": this.mode = E_WRISTMOTION_MODE_NOD; this.speed = 0; this.intensity *= symmetry & E_FLAG_SYMMETRY_UD ? -1 : 1; break
+                case "extension": this.mode = E_WRISTMOTION_MODE_NOD; this.intensity *= -1; this.speed = 0; break;
+                case "flexion": this.mode = E_WRISTMOTION_MODE_NOD; this.speed = 0; break;
+
+                case "swinging": this.mode = E_WRISTMOTION_MODE_SWING; break; // repetition
+                case "swing": this.mode = E_WRISTMOTION_MODE_SWING; this.intensity *= symmetry & E_FLAG_SYMMETRY_LR ? -1 : 1; this.speed = 0; break; // simple left right, regardless of hand
+                case "swing_ulnar" : this.mode = E_WRISTMOTION_MODE_SWING; this.intensity *= this.isLeftHand ? 1 : -1; this.speed = 0; break;
+                case "swing_radial" : this.mode = E_WRISTMOTION_MODE_SWING; this.intensity *= this.isLeftHand ? -1 : 1; this.speed = 0; break;
+
+                case "stir_cw": this.mode = E_WRISTMOTION_MODE_NOD | E_WRISTMOTION_MODE_SWING; break;
+                case "stir_ccw": this.mode = E_WRISTMOTION_MODE_NOD | E_WRISTMOTION_MODE_SWING; this.speed *= -1; break;
+                case "all": this.mode = E_WRISTMOTION_MODE_NOD | E_WRISTMOTION_MODE_SWING | E_WRISTMOTION_MODE_TWIST; break;
+                default:
+                    console.warn( "Gesture: No wrist motion called \"", bml.mode, "\" found" );
+                    return false;
+            }
+        }
+        else if ( isNaN( bml.mode ) ) {
+            console.warn( "Gesture: No wrist motion called \"", bml.mode, "\" found" );
+            return false;
+        }
+        else {
+            this.mode = bml.mode & (E_WRISTMOTION_MODE_NOD | E_WRISTMOTION_MODE_SWING | E_WRISTMOTION_MODE_TWIST); // take only the necessary bits
+        }
+
+        return true;
+    
+    }
+
+    update( dt ){
+        this.time += dt;
+        let interpolator = 0;
+        if ( this.time < this.start ){ interpolator = 0; }
+        else if ( this.time < this.attackPeak ){ interpolator = ( this.time - this.start ) / ( this.attackPeak - this.start );}
+        else if ( this.time < this.relax ){ interpolator = 1; }
+        else if ( this.time < this.end ){ interpolator = ( this.end - this.time ) / ( this.end - this.relax ); }
+        else {
+            interpolator = 0; 
+            this.mode = 0x00;
+        }
+        
+        let val = interpolator * this.intensity * ( Math.PI * 0.5 );
+
+        if ( this.mode & E_WRISTMOTION_MODE_TWIST){
+            this.curValue[0] = val;
+            if ( this.speed ){
+                let f = Math.cos( 2 * Math.PI * this.speed * this.time + this.repPhase );
+                this.curValue[0] *= (0.5 + 0.5 * f) - this.repDisplace;
+            }
+        }
+        if ( this.mode & E_WRISTMOTION_MODE_NOD){
+            this.curValue[1] = val;
+            if ( this.speed ){
+                let f = Math.cos( 2 * Math.PI * this.speed * this.time + this.repPhase );
+                this.curValue[1] *= (0.5 + 0.5 * f) - this.repDisplace;
+            }
+        }
+        if ( this.mode & E_WRISTMOTION_MODE_SWING){
+            this.curValue[2] = val;
+            if ( this.speed ){
+                let f = Math.sin( 2 * Math.PI * this.speed * this.time + this.repPhase ); // swing should be offseted from nod
+                this.curValue[2] *= (0.5 + 0.5 * f) - this.repDisplace;
+            }
+        }
+    }
+}
+
+class WristMotionManager {
+    constructor( config, skeleton, isLeftHand = false ){
+        this.skeleton = skeleton;
+        this.config = config;
+        this.isLeftHand = isLeftHand;
+      
+        this.transition = false;
+        this.bmlstack = [];
         
         let handName = isLeftHand ? "L" : "R";
         this.wristBone = this.skeleton.bones[ config.boneMap[ handName + "Wrist" ] ];
@@ -6603,6 +6712,7 @@ class WristMotion {
         let indexBindDir = (new THREE.Vector3()).setFromMatrixPosition( indexBindMat.clone().invert() ).sub( wristBindPos ).normalize();
         let ringBindDir = (new THREE.Vector3()).setFromMatrixPosition( ringBindMat.clone().invert() ).sub( wristBindPos ).normalize();
 
+        // compute world 
         this.axes[0].copy( middleBindDir ); // twist
         this.axes[2].crossVectors( ringBindDir, indexBindDir ).multiplyScalar( isLeftHand ? -1 : 1 ).normalize(); // temporal swing
         this.axes[1].crossVectors( this.axes[2], this.axes[0] ).normalize(); // nod
@@ -6612,114 +6722,65 @@ class WristMotion {
         this.axes[0].applyMatrix3( wristBindWtoL ).normalize();
         this.axes[1].applyMatrix3( wristBindWtoL ).normalize();
         this.axes[2].applyMatrix3( wristBindWtoL ).normalize();
-        
     }
 
     reset(){
         this.time = 0;
-        this.mode = 0;
         this.transition = false;
+        this.bmlstack = [];
     }
 
     update( dt ){
-        if ( !this.transition ){ return; }
 
-        this.clock += dt;
-        this.time += dt;
-        let interpolator = 0;
-        let introInterpolator = 0;
-        if ( this.time < this.start ){ interpolator = 0; }
-        else if ( this.time < this.attackPeak ){ interpolator = ( this.time - this.start ) / ( this.attackPeak - this.start ); introInterpolator = 1.0-interpolator; }
-        else if ( this.time < this.relax ){ interpolator = 1; }
-        else if ( this.time < this.end ){ interpolator = ( this.end - this.time ) / ( this.end - this.relax ); }
-        else {
-            interpolator = 0; 
-            this.mode = 0x00;
-            this.transition = false;
+        let nod = 0, swing = 0, twist = 0;
+        for( let i = this.bmlstack.length-1; i > -1 ; --i){
+            let bml = this.bmlstack[i];
+            bml.update(dt);
+
+            twist += bml.curValue[0];
+            nod += bml.curValue[1];
+            swing += bml.curValue[2];
+
+            if ( bml.time >= bml.end ){
+                this.bmlstack.splice(i,1);
+            }
         }
-        
-        let intensity = 0;
+
         let axis = _tempVec3_0;
 
         // TWIST
         axis.copy( this.axes[0] ).applyQuaternion( this.wristBone.quaternion ); // apply other rotations to ensure correct axis direction
-        intensity = this.srcUpdateIntensity[0] * introInterpolator;
-        if ( this.mode & 0x01 ){ intensity += this.intensity * interpolator; }        this.curUpdateIntensity[0] = intensity;
-        _tempQuat_0.setFromAxisAngle( axis, Math.cos( 2 * Math.PI * this.speed * this.clock ) * intensity * ( Math.PI * 0.5 ) );
+        _tempQuat_0.setFromAxisAngle( axis, twist );
         this.wristBone.quaternion.premultiply( _tempQuat_0 );
 
         // NOD
         axis.copy( this.axes[1] ).applyQuaternion( this.wristBone.quaternion ); // apply other rotations to ensure correct axis direction
-        intensity = this.srcUpdateIntensity[1] * introInterpolator;
-        if ( this.mode & 0x02 ){ intensity += this.intensity * interpolator; }        this.curUpdateIntensity[1] = intensity;
-        _tempQuat_0.setFromAxisAngle( axis, Math.cos( 2 * Math.PI * this.speed * this.clock ) * intensity * ( Math.PI * 0.5 ) );
+        _tempQuat_0.setFromAxisAngle( axis, nod );
         this.wristBone.quaternion.premultiply( _tempQuat_0 );
         
         // SWING
         axis.copy( this.axes[2] ).applyQuaternion( this.wristBone.quaternion ); // apply other rotations to ensure correct axis direction
-        intensity = this.srcUpdateIntensity[2] * introInterpolator;
-        if ( this.mode & 0x04 ){ intensity += this.intensity * interpolator; }        this.curUpdateIntensity[2] = intensity;
-        _tempQuat_0.setFromAxisAngle( axis, Math.sin( 2 * Math.PI * this.speed * this.clock ) * intensity * ( Math.PI * 0.5 ) ); // PHASE of 90ª (sin instead of cos) with respect to NOD (see newGestureBML)
+        _tempQuat_0.setFromAxisAngle( axis, swing );
         this.wristBone.quaternion.premultiply( _tempQuat_0 );
+
+        this.transition = this.bmlstack.length > 0;
     }
 
-     /**
-     * bml info
-     * start, attackPeak, relax, end
-     * mode = either a: 
-     *          - string from [ "NOD", "NODDING", "SWING", "SWINGING", "TWIST", "TWISTING", "STIR_CW", "STIR_CCW", "ALL" ]
-     *          - or a value from [ 0 = None, 1 = TWIST, 2 = NOD, SWING = 4 ]. 
-     *            Several values can co-occur by using the OR (|) operator. I.E. ( 2 | 4 ) = STIR_CW
-     *            Several values can co-occur by summing the values. I.E. ( 2 + 4 ) = STIR_CW
-     * speed = (optional) oscillations per second. A negative values accepted. Default 3. 
-     * intensity = (optional) [0,1]. Default 0.3
-     */
     newGestureBML( bml, symmetry ){
-        
-        this.speed = isNaN( bml.speed ) ? 3 : bml.speed;
-        if ( symmetry & 0x07 ){ this.speed *= -1; }
-        this.intensity = isNaN( bml.intensity ) ? 0.3 : bml.intensity;
-        this.intensity = Math.min( 1, Math.max( 0, this.intensity ) );
-        
-        if ( typeof( bml.mode ) == "string" ){
-            switch( bml.mode.toLowerCase() ){
-                case "nod": case "nodding": this.mode = 0x02; break;
-                case "swing": case "swinging": this.mode = 0x04; break;
-                case "twist": case "twisting": this.mode = 0x01; break;
-                case "stir_cw": this.mode = 0x06; break; // 0x02 | 0x04
-                case "stir_ccw": this.mode = 0x06; this.speed *= -1; break;
-                case "all": this.mode = 0x07; break;
-                default:
-                    console.warn( "Gesture: No wrist motion called \"", bml.mode, "\" found" );
-                    return false;
-            }
-        }
-        else if ( isNaN( bml.mode ) ) {
-            console.warn( "Gesture: No wrist motion called \"", bml.mode, "\" found" );
-            return false;
-        }
-        else {
-            this.mode = bml.mode & 0x07; // take only the necessary bits
+        let wm = new WristMotionThrowable(this.isLeftHand);
+        if ( wm.setBML(bml, symmetry) ){
+            this.bmlstack.push(wm);
+            return true;
         }
 
-        // swap pointers
-        let temp = this.curUpdateIntensity;
-        this.curUpdateIntensity = this.srcUpdateIntensity;
-        this.srcUpdateIntensity = temp;
-        
-        // check and set timings
-        this.start = bml.start;
-        this.attackPeak = bml.attackPeak;
-        this.relax = bml.relax;
-        this.end = bml.end;
-        this.time = 0; 
-
-        this.transition = true;
-        
-        return true;
+        return false;        
     }
+
+
 }
-EBMLC.WristMotion = WristMotion;
+
+
+EBMLC.WristMotionManager = WristMotionManager;
 
 class HandConstellation {
     constructor( boneMap, skeleton, rightHandLocations, leftHandLocations ) {
@@ -7379,8 +7440,7 @@ class BodyController{
                     m3.setFromMatrix4( skeleton.boneInverses[ idx ] );
                     o.direction = (new THREE.Vector3()).copy( l[2] ).applyMatrix3( m3 );
                 }
-                // o.position.copy( l[1] );
-                // if ( symmetry ){ o.position.x *= -1; }
+                
                 o.name = name;
                 skeleton.bones[ idx ].add( o );
                 result[ name ] = o;
@@ -7450,7 +7510,7 @@ class BodyController{
             loc: new LocationBodyArm( this.config, this.skeleton, isLeftHand ),
             locMotions: [],
             extfidirPalmor: new ExtfidirPalmor( this.config, this.skeleton, isLeftHand ),
-            wristMotion: new WristMotion( this.config, this.skeleton, isLeftHand ),
+            wristMotion: new WristMotionManager( this.config, this.skeleton, isLeftHand ),
             handshape: new HandShape( this.config, this.skeleton, isLeftHand ),
             fingerplay: new FingerPlay(),
             elbowRaise: new ElbowRaise( this.config, this.skeleton, isLeftHand ),
@@ -7648,7 +7708,7 @@ class BodyController{
         wq.premultiply( q0.invert() ); // wrist did not know about this twist, undo it
     }
 
-    _newGestureArm( bml, arm, symmetry = 0x00 ){
+    _newGestureArm( bml, arm, symmetry = E_FLAG_SYMMETRY_NONE ){
         if ( bml.locationBodyArm ){ // when location change, cut directed and circular motions
             // this.bodyMovement.forceBindPose();
             arm.loc.newGestureBML( bml, symmetry, arm.locUpdatePoint );
@@ -7702,9 +7762,9 @@ class BodyController{
         bml.relax = bml.relax || ( (bml.end - bml.attackPeak) * 0.5 + bml.attackPeak );
 
         // symmetry: bit0 = lr, bit1 = ud, bit2 = io
-        let symmetryFlags = ( !!bml.lrSym );
-        symmetryFlags |= ( ( !!bml.udSym ) << 1 );
-        symmetryFlags |= ( ( !!bml.ioSym ) << 2 );
+        let symmetryFlags = bml.lrSym ? E_FLAG_SYMMETRY_LR : E_FLAG_SYMMETRY_NONE;
+        if (bml.udSym) { symmetryFlags |= E_FLAG_SYMMETRY_UD; }
+        if (bml.ioSym) { symmetryFlags |= E_FLAG_SYMMETRY_IO; }
 
         if ( typeof( bml.hand ) == "string" ){ bml.hand = bml.hand.toUpperCase(); }
         
@@ -7728,13 +7788,13 @@ class BodyController{
 
         switch ( bml.hand ){
             case "RIGHT" :             
-                this._newGestureArm( bml, this.right, ( this.dominant == this.right ) ? 0x00 : symmetryFlags ); 
+                this._newGestureArm( bml, this.right, ( this.dominant == this.right ) ? E_FLAG_SYMMETRY_NONE : symmetryFlags ); 
                 break;
             case "LEFT" : 
-                this._newGestureArm( bml, this.left, ( this.dominant == this.left ) ? 0x00 : symmetryFlags ); 
+                this._newGestureArm( bml, this.left, ( this.dominant == this.left ) ? E_FLAG_SYMMETRY_NONE : symmetryFlags ); 
                 break;
             case "BOTH" : 
-                this._newGestureArm( bml, this.dominant, 0x00 ); 
+                this._newGestureArm( bml, this.dominant, E_FLAG_SYMMETRY_NONE ); 
                 this._newGestureArm( bml, this.nonDominant, symmetryFlags ); 
                 break;
             case "NON_DOMINANT" : 
@@ -7742,7 +7802,7 @@ class BodyController{
                 break;
             case "DOMINANT": 
             default:
-                this._newGestureArm( bml, this.dominant, 0x00 ); 
+                this._newGestureArm( bml, this.dominant, E_FLAG_SYMMETRY_NONE ); 
                 break;
         }
 
@@ -14049,7 +14109,7 @@ class KeyframeApp {
 
 class Performs {
     constructor() {
-        
+        RectAreaLightUniformsLib.init();
         this.elapsedTime = 0; // clock is ok but might need more time control to dinamicaly change signing speed
         this.clock = new THREE.Clock();
         this.loaderGLB = new GLTFLoader();
@@ -14091,7 +14151,7 @@ class Performs {
         this.raycaster = new THREE.Raycaster();
 
         this.avatars = window.localStorage.getItem("avatars") ? JSON.parse(window.localStorage.getItem("avatars")) : {
-            "Eva": [PERFORMS.AVATARS_URL+'Eva_Low/Eva_Low.glb', PERFORMS.AVATARS_URL+'Eva_Low/Eva_Low.json', 0, PERFORMS.AVATARS_URL+'Eva_Low/Eva_Low.png'],
+            "Eva": [PERFORMS.AVATARS_URL+'Eva/Eva.glb', PERFORMS.AVATARS_URL+'Eva_Low/Eva_Low.json', 0, PERFORMS.AVATARS_URL+'Eva_Low/Eva_Low.png'],
             "Ready Eva": [PERFORMS.AVATARS_URL+'ReadyEva/ReadyEva.glb', PERFORMS.AVATARS_URL+'ReadyEva/ReadyEva_v3.json', 0, PERFORMS.AVATARS_URL+'ReadyEva/ReadyEva.png'],
             "Victor": [PERFORMS.AVATARS_URL+'Victor/Victor.glb', PERFORMS.AVATARS_URL+'Victor/Victor.json', 0, PERFORMS.AVATARS_URL+'Victor/Victor.png'],
             "Sara": [PERFORMS.AVATARS_URL+'Sara/Sara.glb', PERFORMS.AVATARS_URL+'Sara/Sara.json', 0, PERFORMS.AVATARS_URL+'Sara/Sara.png'],
@@ -14677,7 +14737,7 @@ class Performs {
             if(typeof(light) == 'string'){
                 light = light.replace('0x', '#');
             }
-            this.dirLight.color.set(light);                          
+            this.dirLight.color.set(light);
         }
 
         // Default light position
@@ -14687,6 +14747,13 @@ class Performs {
             if(light.length == 3) {
                 this.dirLight.position.set(Number(light[0]), Number(light[1]), Number(light[2]));                  
             }           
+        }
+
+        // Default light intensity
+        if(settings.lightintensity) {
+            let light = settings.lightintensity;
+            light = Number(light);
+            this.dirLight.intensity = light;
         }
         
         if(settings.restrictView != undefined) {
@@ -14774,16 +14841,22 @@ class Performs {
         this.scene.background = new THREE.Color( sceneColor );
 
         // renderer
-        this.renderer = new THREE.WebGLRenderer( { antialias: true, alpha: true } );
+        this.renderer = new THREE.WebGLRenderer( { antialias: true, alpha: true,  powerPreference: "high-performance" } );
         this.renderer.setPixelRatio( window.devicePixelRatio );
         this.renderer.setSize( window.innerWidth, window.innerHeight );
 
-        this.renderer.toneMapping = THREE.LinearToneMapping;
-        this.renderer.toneMappingExposure = 1;
+        this.renderer.outputColorSpace = THREE.SRGBColorSpace; // Muestra los colores correctos de la textura
+        // this.renderer.toneMapping = THREE.LinearToneMapping;
+        this.renderer.toneMappingExposure = 1; //0.8
         this.renderer.shadowMap.enabled = true;
-        this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        // this.renderer.shadowMap.type = THREE.PCFShadowMap;
         // this.renderer.shadowMap.type = THREE.VSMShadowMap; // Produces artifacts, camera has to be close to objects and negative bias
         
+        // Activa el mapeo de tonos para imitar el rango dinámico de Blender
+        // this.renderer.toneMapping = THREE.ACESFilmicToneMapping; 
+        this.renderer.toneMapping = THREE.AgXToneMapping;
+        // this.renderer.toneMapping = THREE.CineonToneMapping;
+
         // camera views
         this._createCameras();
    
@@ -14935,39 +15008,131 @@ class Performs {
     }
 
     _createLights() {
-        const hemiLight = new THREE.HemisphereLight( 0xffffff, 0xffffff, 0.5 );
-        this.scene.add( hemiLight );
+        // Cargar el mapa HDRI (puedes descargar uno gratuito de Poly Haven en formato .hdr)
+        const rgbeLoader = new RGBELoader();
+        rgbeLoader.load('../data/hdrs/wooden_lounge_2k.hdr', (texture) => {
+            texture.mapping = THREE.EquirectangularReflectionMapping;
+            
+            // Esto aplica la iluminación y reflejos del HDRI a TODOS los materiales de la escena
+            this.scene.environment = texture; 
+            this.scene.environmentIntensity = 0.25;
+            // Opcional: si también quieres que el HDRI se vea de fondo en tu render
+            // scene.background = texture; 
+        });
 
-        const keySpotlight = new THREE.SpotLight( 0xffffff, 3.5, 0, 45 * (Math.PI/180), 0.5, 2 );
-        keySpotlight.position.set( 0.5, 2, 2 );
-        keySpotlight.target.position.set( 0, 1, 0 );
-        this.scene.add( keySpotlight.target );
-        this.scene.add( keySpotlight );
+        // const hemiLight = new THREE.HemisphereLight( 0xffffff, 0xffffff, 0.5 );
+        // this.scene.add( hemiLight );
 
-        const fillSpotlight = new THREE.SpotLight( 0xffffff, 2.0, 0, 45 * (Math.PI/180), 0.5, 2 );
-        fillSpotlight.position.set( -0.5, 2, 1.5 );
-        fillSpotlight.target.position.set( 0, 1, 0 );
-        // fillSpotlight.castShadow = true;
-        this.scene.add( fillSpotlight.target );
-        this.scene.add( fillSpotlight );
+        // const keySpotlight = new THREE.SpotLight( 0xffffff, 3.5, 0, 45 * (Math.PI/180), 0.5, 2 );
+        // keySpotlight.position.set( 0.5, 2, 2 );
+        // keySpotlight.target.position.set( 0, 1, 0 );
+        // this.scene.add( keySpotlight.target );
+        // this.scene.add( keySpotlight );
 
-        const dirLight = this.dirLight = new THREE.DirectionalLight( 0xffffff, 2 );
-        dirLight.position.set( 1.5, 5, 2 );
+        // const fillSpotlight = new THREE.SpotLight( 0xffffff, 2.0, 0, 45 * (Math.PI/180), 0.5, 2 );
+        // fillSpotlight.position.set( -0.5, 2, 1.5 );
+        // fillSpotlight.target.position.set( 0, 1, 0 );
+        // // fillSpotlight.castShadow = true;
+        // this.scene.add( fillSpotlight.target );
+        // this.scene.add( fillSpotlight );
+        const dirLightIntensity =  1.5;
+
+        const dirLight = this.dirLight = new THREE.DirectionalLight( 0xfffadf, dirLightIntensity );
+        dirLight.position.set(-3, 4.5, 4 );
         dirLight.castShadow = true;
         dirLight.shadow.mapSize.width = 1024;
         dirLight.shadow.mapSize.height = 1024;
         dirLight.shadow.camera.left= -2;
         dirLight.shadow.camera.right= 2;
-        dirLight.shadow.camera.bottom= -2;
-        dirLight.shadow.camera.top= 2;
-        dirLight.shadow.camera.near= 0.5;
-        dirLight.shadow.camera.far= 20;
-        dirLight.shadow.bias = 0.00001;
+        dirLight.shadow.camera.bottom= -1;
+        dirLight.shadow.camera.top= 2.5;
+        dirLight.shadow.camera.near= 0.1;
+        dirLight.shadow.camera.far= 15;
+        dirLight.shadow.bias = -1e-5;
+        dirLight.shadow.normalBias = 0.025;
+
         this.scene.add( dirLight );
         
+        
         const dirLightTarget = new THREE.Object3D();
+        dirLightTarget.position.set(0, 1.2, 0);
         this.scene.add( dirLightTarget );
         dirLight.target = dirLightTarget;
+
+
+        // =============================================
+        // FILL LIGHT - FRONT SOFTBOX
+        // =============================================
+
+        // Relleno frontal para evitar sombras demasiado oscuras.
+        // No genera sombras.
+
+        const fillLight = new THREE.RectAreaLight(
+            0xffffff,
+            1.0,
+            3,
+            4
+        );
+
+        fillLight.position.set(2.5, 2.5, 4);
+
+        fillLight.lookAt(0, 1.3, 0);
+
+        this.scene.add(fillLight);
+
+
+        // =============================================
+        // RIM LIGHT - BACK LIGHT
+        // =============================================
+
+        // Luz trasera para destacar pelo y hombros.
+
+        const rimLight = new THREE.RectAreaLight(
+            0xffffff,
+            2.0,
+            2,
+            3
+        );
+
+        rimLight.position.set(-2, 3, -2.5);
+
+        rimLight.lookAt(0, 1.5, 0);
+
+        this.scene.add(rimLight);
+
+
+        // =============================================
+        // TOP LIGHT
+        // =============================================
+
+        // Luz superior muy suave.
+
+        const topLight = new THREE.RectAreaLight(
+            0xffffff,
+            0.5,
+            2,
+            2
+        );
+
+        topLight.position.set(0, 4, 1);
+
+        topLight.lookAt(0, 1.5, 0);
+
+        this.scene.add(topLight);
+
+        // =============================================
+        // HEMISPHERE LIGHT - AMBIENT FILL
+        // =============================================
+
+        // Relleno ambiental muy suave.
+
+        // const hemiLight = new THREE.HemisphereLight(
+        //     0xffffff,
+        //     0x303040,
+        //     0.25
+        // );
+
+        // this.scene.add(hemiLight);
     }
 
     _createBackgrounds() {
@@ -15173,7 +15338,9 @@ class Performs {
                             depthMat.defines.MORPHTARGETS_TEXTURE = '';
                             depthMat.defines.MORPHTARGETS_COUNT = o.morphTargetInfluences.length; 
                             depthMat.defines.USE_SKINNING = '';
-                             
+                            if (o.material) {
+                                o.material.specular = Math.max(o.material.specular, 0.3); 
+                            }
                             o.customDepthMaterial = depthMat;
                             o.customDepthMaterial.needsUpdate = true;
                         }
@@ -15182,14 +15349,31 @@ class Performs {
                                 o.children[1].renderOrder = 1; 
                             }
                         }
-                        if(o.name.includes("Eyelashes")) {
+                        else if(o.name.includes("Eyelashes")) {
                             o.castShadow = false;
                         }
-                        o.material.side = THREE.FrontSide;                    
+                        else if (o.material) {
+                            if(o.name.includes("Hair")) {
+                                o.material.side = THREE.DoubleSide;
+                            }
+                            else {
+                                o.material.side = THREE.FrontSide;
+                            }
+
+                            if(o.name.includes("Top") || o.name.includes("Bottom")) {
+                                o.material.emissiveIntensity = 0.5;
+                                o.material.metalness = 0;
+                                o.material.roughness = 1;
+                                o.material.needsUpdate = true;
+                            }
+                            // if( !( model.name.includes("Eva") || model.name.includes("Witch" || model.name.includes("Ada") || model.name.includes("Kevin")) )) {
+                            //     o.material.roughness = Math.max(o.material.roughness, 0.1); 
+                            // }
+                        }
                     }
                 } );
             }
-                        
+           
             model.name = avatarName;
 
             this.loadedCharacters[avatarName] ={
